@@ -7,28 +7,34 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
-    "build": "next build",
+    "generate:notices": "tsx scripts/generate-notices.ts",
+    "dev": "pnpm run generate:notices && next dev --hostname 127.0.0.1",
+    "build": "node scripts/build-cloudflare.mjs",
+    "build:next": "pnpm run generate:notices && next build",
+    "preview": "opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare deploy -- --keep-vars",
     "start": "next start --hostname 127.0.0.1",
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "typecheck": "pnpm run generate:notices && tsc --noEmit",
+    "test": "pnpm run generate:notices && tsx --test tests/*.test.ts"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "1.20.16",
+    "gray-matter": "4.0.3",
+    "lucide-react": "1.68.0",
     "next": "16.4.5",
+    "openai": "7.50.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "openai": "7.50.0",
-    "gray-matter": "4.0.3",
-    "zod": "4.6.7",
-    "lucide-react": "1.68.0",
     "react-markdown": "10.1.0",
-    "remark-gfm": "4.0.1"
+    "remark-gfm": "4.0.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "tsx": "4.23.15",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0"
+    "@types/react-dom": "19.3.0",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "wrangler": "4.158.0"
   }
 }

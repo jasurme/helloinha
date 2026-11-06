@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { loadCorpus } from "../src/lib/notices";
+import { loadCorpusFromDirectory as loadCorpus } from "../src/lib/notice-corpus-builder";
 import { runRetrieval, type RagModel } from "../src/lib/rag";
 
 test("unreviewed notices stay out of retrieval; complete coverage requires matching counts", async () => {

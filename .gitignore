@@ -11,3 +11,7 @@ out/
 .DS_Store
 coverage/
 artifacts/
+.open-next/
+.wrangler/
+.dev.vars*
+src/generated/notices.json
