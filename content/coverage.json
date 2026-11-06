@@ -1,0 +1,14 @@
+{
+  "status": "complete",
+  "totalNotices": 245,
+  "totalBoardPages": 25,
+  "boardUrl": "https://cis.inha.ac.kr/sgcs/9133/subview.do",
+  "checkedAt": "2026-11-06",
+  "notes": [
+    "All 245 unique notices across all 25 board pages were personally opened and visually reviewed, one at a time, on 2026-11-06. Pinned duplicates are counted once. Saved notice IDs exactly match the captured board listings.",
+    "Review covered rendered page text, tables, embedded images and original links. Image-only information was manually transcribed; source inconsistencies are recorded in each notice's review note.",
+    "Notices 146742, 124182 and 94687 contain unavailable private Gmail-hosted images. Their available text is preserved and the missing-image limitation is explicit; those images could not be recovered.",
+    "Attachment names and download links are preserved. Linked PDF, DOCX, HWP, XLSX and other attachment contents are not transcribed; missing attachments referenced by a page are flagged. Complete refers to notice-page coverage, not attachment-content coverage.",
+    "This is a dated archive snapshot, not a live sync. Older notices may contain superseded dates, contacts, fees or policies."
+  ]
+}
