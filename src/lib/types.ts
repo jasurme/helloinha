@@ -24,11 +24,10 @@ export type SessionSummary = {
 export type ChatSession = SessionSummary & { messages: ChatMessage[] };
 
 export type ChatEvent =
-  | { type: "session"; sessionId: string; expiresAt: string }
   | { type: "status"; message: string; round?: number; files?: Source[] }
   | { type: "delta"; text: string }
   | { type: "sources"; sources: Source[] }
-  | { type: "done"; sessionId: string; expiresAt: string }
+  | { type: "done" }
   | { type: "error"; message: string };
 
 export type CorpusHealth = {

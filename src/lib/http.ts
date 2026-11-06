@@ -1,12 +1,18 @@
+import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { newOwner, OWNER_COOKIE, SESSION_TTL_MS, SessionLimitError, SessionNotFoundError, validOwner } from "./sessions";
+
+export const OWNER_COOKIE = "helloinha_visitor";
+const VISITOR_COOKIE_MAX_AGE_SECONDS = 24 * 60 * 60;
+export function newOwner(): string { return randomBytes(32).toString("hex"); }
+export function validOwner(owner: unknown): owner is string { return typeof owner === "string" && /^[0-9a-f]{64}$/.test(owner); }
 
 export async function getOwner(): Promise<string> {
   const jar = await cookies();
   const existing = jar.get(OWNER_COOKIE)?.value;
   const owner = validOwner(existing) ? existing : newOwner();
-  jar.set(OWNER_COOKIE, owner, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSION_TTL_MS / 1000 });
+  // This cookie identifies only an anonymous rate-limit bucket, never a chat.
+  jar.set(OWNER_COOKIE, owner, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: VISITOR_COOKIE_MAX_AGE_SECONDS });
   return owner;
 }
 
@@ -24,10 +30,8 @@ export function sameOrigin(request: Request): boolean {
   } catch { return false; }
 }
 
-export function apiError(error: unknown): NextResponse {
-  if (error instanceof SessionNotFoundError) return NextResponse.json({ error: "This chat has expired or is no longer available." }, { status: 404 });
-  if (error instanceof SessionLimitError) return NextResponse.json({ error: error.message }, { status: 429 });
-  return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500 });
+export function apiError(): NextResponse {
+  return NextResponse.json({ error: "Something went wrong. Please try again." }, { status: 500, headers: { "Cache-Control": "no-store" } });
 }
 
 type GuardState = { active: Set<string>; activeCount: number; requests: Map<string, number[]> };
@@ -51,9 +55,9 @@ export function takeRateLimit(owner: string, now = Date.now()): boolean {
   return true;
 }
 
-export function acquireChat(id: string): (() => void) | null {
-  if (guard.active.has(id) || guard.activeCount >= 8) return null;
-  guard.active.add(id); guard.activeCount++;
+export function acquireChat(owner: string): (() => void) | null {
+  if (guard.active.has(owner) || guard.activeCount >= 8) return null;
+  guard.active.add(owner); guard.activeCount++;
   let released = false;
-  return () => { if (!released) { released = true; guard.active.delete(id); guard.activeCount--; } };
+  return () => { if (!released) { released = true; guard.active.delete(owner); guard.activeCount--; } };
 }

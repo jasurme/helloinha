@@ -1,30 +1,27 @@
-import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { z } from "zod";
 import { acquireChat, apiError, getOwner, sameOrigin, takeRateLimit } from "@/lib/http";
+import { chatInputSchema, MAX_CHAT_BODY_BYTES, type ChatInput } from "@/lib/chat-input";
 import { loadCorpus } from "@/lib/notices";
 import { createOpenAIModel, ModelRefusalError, ModelResponseError, runRetrieval, type RagModel } from "@/lib/rag";
-import { sessionStore, SessionNotFoundError } from "@/lib/sessions";
 import type { ChatEvent } from "@/lib/types";
 import { BodyTooLargeError, readBoundedBody } from "@/lib/request-body";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
-const inputSchema = z.object({ message: z.string().trim().min(1).max(4000), sessionId: z.string().uuid().optional() }).strict();
 
 export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "This request is not allowed." }, { status: 403 });
   if (!request.headers.get("content-type")?.includes("application/json")) return NextResponse.json({ error: "Send the message as JSON." }, { status: 415 });
-  if (Number(request.headers.get("content-length")) > 20_000) return NextResponse.json({ error: "Your message is too long." }, { status: 413 });
-  let parsed: z.infer<typeof inputSchema>;
+  if (Number(request.headers.get("content-length")) > MAX_CHAT_BODY_BYTES) return NextResponse.json({ error: "Your message and history are too large." }, { status: 413 });
+  let parsed: ChatInput;
   try {
-    const body = await readBoundedBody(request);
-    const result = inputSchema.safeParse(JSON.parse(body));
-    if (!result.success) return NextResponse.json({ error: "Please enter a message of 1–4,000 characters." }, { status: 400 });
+    const body = await readBoundedBody(request, MAX_CHAT_BODY_BYTES);
+    const result = chatInputSchema.safeParse(JSON.parse(body));
+    if (!result.success) return NextResponse.json({ error: "Send a message of 1–4,000 characters and at most 16 user or assistant history entries, each no longer than 16,000 characters." }, { status: 400 });
     parsed = result.data;
   } catch (error) {
-    if (error instanceof BodyTooLargeError) return NextResponse.json({ error: "Your message is too long." }, { status: 413 });
+    if (error instanceof BodyTooLargeError) return NextResponse.json({ error: "Your message and history are too large." }, { status: 413 });
     return NextResponse.json({ error: "This message could not be read. Please try again." }, { status: 400 });
   }
 
@@ -32,13 +29,13 @@ export async function POST(request: Request) {
   try {
     const owner = await getOwner();
     if (!takeRateLimit(owner)) return NextResponse.json({ error: "You're sending messages quickly. Please wait a minute and try again." }, { status: 429 });
-    const corpus = await loadCorpus();
-    if (corpus.notices.length && !process.env.OPENAI_API_KEY) return NextResponse.json({ error: "The assistant is not configured yet. Please ask the site administrator to connect OpenAI." }, { status: 503 });
-    const session = parsed.sessionId ? await sessionStore.get(parsed.sessionId, owner) : await sessionStore.create(owner);
-    if (session.messages.length >= 98) return NextResponse.json({ error: "This chat is full. Please start a new chat." }, { status: 409 });
-    release = acquireChat(session.id);
+    release = acquireChat(owner);
     if (!release) return NextResponse.json({ error: "An answer is already being prepared, or the assistant is busy. Please try again shortly." }, { status: 409 });
-    const current = await sessionStore.append(session.id, owner, { id: randomUUID(), role: "user", content: parsed.message, createdAt: new Date().toISOString() });
+    const corpus = await loadCorpus();
+    if (corpus.notices.length && !process.env.OPENAI_API_KEY) {
+      release();
+      return NextResponse.json({ error: "The assistant is not configured yet. Please ask the site administrator to connect OpenAI." }, { status: 503 });
+    }
     const abortController = new AbortController();
     const abort = () => abortController.abort();
     request.signal.addEventListener("abort", abort, { once: true });
@@ -57,20 +54,17 @@ export async function POST(request: Request) {
         };
         const heartbeat = setInterval(() => { if (!closed) { try { controller.enqueue(encoder.encode(": heartbeat\n\n")); } catch { closed = true; abort(); } } }, 15_000);
         try {
-          emit({ type: "session", sessionId: current.id, expiresAt: current.expiresAt });
           // The empty-library response does not need an API call or a credential.
           const model: RagModel = corpus.notices.length ? createOpenAIModel() : { select: async () => ({ done: true, fileIds: [] }), answer: async function* () {} };
-          const result = await runRetrieval({ question: parsed.message, history: session.messages, corpus, model, signal: abortController.signal, emit });
+          await runRetrieval({ question: parsed.message, history: parsed.history ?? [], corpus, model, signal: abortController.signal, emit });
           abortController.signal.throwIfAborted();
-          await sessionStore.append(current.id, owner, { id: randomUUID(), role: "assistant", content: result.content, sources: result.sources, createdAt: new Date().toISOString() });
-          emit({ type: "done", sessionId: current.id, expiresAt: current.expiresAt });
+          emit({ type: "done" });
         } catch (error) {
           if (!request.signal.aborted) {
             let message = "I couldn't complete that answer. Please try again.";
             if (abortController.signal.aborted) message = "That took longer than expected. Please try again with a more specific question.";
             else if (error instanceof ModelRefusalError) message = "I can't help with that request. I can help you understand CIS notices, deadlines, and student services.";
             else if (error instanceof ModelResponseError) message = "I couldn't finish checking the notices. Please try again.";
-            else if (error instanceof SessionNotFoundError) message = "This chat expired while I was answering. Please start a new chat.";
             else if (typeof error === "object" && error && "status" in error && error.status === 429) message = "The AI service is temporarily at its limit. Please try again later.";
             emit({ type: "error", message });
           }
@@ -83,6 +77,6 @@ export async function POST(request: Request) {
       },
       cancel() { closed = true; abort(); },
     });
-    return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" } });
-  } catch (error) { release?.(); return apiError(error); }
+    return new Response(stream, { headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store, no-transform", "Connection": "keep-alive", "X-Accel-Buffering": "no" } });
+  } catch { release?.(); return apiError(); }
 }
